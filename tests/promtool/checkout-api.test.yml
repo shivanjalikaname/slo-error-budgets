@@ -1,0 +1,85 @@
+# promtool unit tests for the generated checkout-api rules.
+# Run: promtool test rules tests/promtool/*.test.yml  (CI does this with the Prometheus image)
+rule_files:
+  - ../../rules/checkout-api.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 100 req/s with no errors for an hour, then 5 errors/s (about 4.8%) for two hours.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout-api",code="200"}'
+        values: '0+6000x180'
+      - series: 'http_requests_total{job="checkout-api",code="500"}'
+        values: '0x60 0+300x120'
+
+    alert_rule_test:
+      # Healthy: nothing fires.
+      - eval_time: 50m
+        alertname: ErrorBudgetBurn
+        exp_alerts: []
+
+      # Five minutes into the incident the 1h ratio is still below 14.4x budget (1.44%).
+      - eval_time: 65m
+        alertname: ErrorBudgetBurn
+        exp_alerts: []
+
+      # Two hours in, both the fast-burn page and the slow-burn ticket are firing.
+      - eval_time: 180m
+        alertname: ErrorBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              service: checkout-api
+              slo: availability
+              severity: page
+              team: payments
+            exp_annotations:
+              summary: checkout-api availability SLO is burning error budget fast
+              description: >-
+                The availability SLO (99.9% over 30d) is spending its error budget too
+                quickly. Fires at 14.4x over 1h, 6x over 6h.
+              runbook_url: https://github.com/shivanjalikaname/slo-error-budgets/blob/main/docs/runbook.md
+          - exp_labels:
+              service: checkout-api
+              slo: availability
+              severity: ticket
+              team: payments
+            exp_annotations:
+              summary: checkout-api availability SLO is burning error budget steadily
+              description: >-
+                The availability SLO (99.9% over 30d) is spending its error budget too
+                quickly. Fires at 3x over 1d, 1x over 3d.
+              runbook_url: https://github.com/shivanjalikaname/slo-error-budgets/blob/main/docs/runbook.md
+
+    promql_expr_test:
+      # 5 bad out of 105 requests per second.
+      - expr: slo:sli_error:ratio_rate1h{slo="availability"}
+        eval_time: 180m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{service="checkout-api",slo="availability"}'
+            value: 0.047619047619047616
+
+  # Recovery: errors stop, and the page clears once the 5m window is clean.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout-api",code="200"}'
+        values: '0+6000x150'
+      - series: 'http_requests_total{job="checkout-api",code="500"}'
+        values: '0+300x120 36000x30'
+
+    alert_rule_test:
+      - eval_time: 150m
+        alertname: ErrorBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              service: checkout-api
+              slo: availability
+              severity: ticket
+              team: payments
+            exp_annotations:
+              summary: checkout-api availability SLO is burning error budget steadily
+              description: >-
+                The availability SLO (99.9% over 30d) is spending its error budget too
+                quickly. Fires at 3x over 1d, 1x over 3d.
+              runbook_url: https://github.com/shivanjalikaname/slo-error-budgets/blob/main/docs/runbook.md
