@@ -1,0 +1,13 @@
+# A second example: a weekly window and a looser target for an internal service.
+service: search-api
+labels:
+  team: discovery
+
+slos:
+  - name: availability
+    description: Search requests that return a non-5xx response.
+    objective: 99.5
+    window: 7d
+    sli:
+      errors: sum(rate(http_requests_total{job="search-api",code=~"5.."}[{{window}}]))
+      total: sum(rate(http_requests_total{job="search-api"}[{{window}}]))

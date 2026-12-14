@@ -1,0 +1,23 @@
+# SLOs for the example checkout API. Queries use {{window}} as the rate range;
+# slogen fills it in for every alerting window and for the SLO window itself.
+service: checkout-api
+labels:
+  team: payments
+runbook_url: https://github.com/shivanjalikaname/slo-error-budgets/blob/main/docs/runbook.md
+
+slos:
+  - name: availability
+    description: Requests that do not fail with a server error.
+    objective: 99.9
+    window: 30d
+    sli:
+      errors: sum(rate(http_requests_total{job="checkout-api",code=~"5.."}[{{window}}]))
+      total: sum(rate(http_requests_total{job="checkout-api"}[{{window}}]))
+
+  - name: latency
+    description: Requests answered within 300 ms.
+    objective: 99
+    window: 30d
+    sli:
+      good: sum(rate(http_request_duration_seconds_bucket{job="checkout-api",le="0.3"}[{{window}}]))
+      total: sum(rate(http_request_duration_seconds_count{job="checkout-api"}[{{window}}]))
